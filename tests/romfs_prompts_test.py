@@ -5,7 +5,7 @@ a totk.ini's bind_ lines), the resource size table grows with the fonts, every o
 byte, the same input gives the same output, and a RomFS the tool does not recognise fails before it writes anything. Both game versions: 1.2.1 (Common.Product.110, 72x72 button guide images) and 1.4.3
 (Common.Product.140, 108x108).
 
-Run: .venv-py314\\Scripts\\python tests\\romfs_prompts_test.py
+Run: .venv\\Scripts\\python tests\\romfs_prompts_test.py
 """
 import compression.zstd as zstd
 import hashlib

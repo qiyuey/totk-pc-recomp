@@ -4,7 +4,7 @@
 // system's back end (input_wsys.h: input_win.c with Win32, input_sdl.c with SDL), which also owns the cursor capture.
 // Keys and their map: docs/controls.md.
 // The gamepad also rumbles (input_rumble) and, when it has a gyro and an accelerometer, feeds the six-axis sensor from a
-// thread of its own (input_motion_start). Every SDL call on the gamepad is made under `lock`, except the rumble writes (rumble_main).
+// thread of its own (input_motion_start). Every SDL call on the gamepad is made under `lock`.
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -36,9 +36,10 @@ static volatile int32_t g_kbm_last = 1;
 int input_kbm_last(void) { return __atomic_load_n(&g_kbm_last, __ATOMIC_RELAXED); }
 int input_gameplay_active(void) { return !g_menu && !g_block && ikb_foreground() && ikb_captured(); }
 static SDL_Gamepad *pad;
-static uint64_t next_scan;
-static volatile int32_t rumble_ready;   // the open gamepad has rumble motors (what input_rumble returns)
-static void rumble_cancel(void);
+static uint64_t next_scan_ms;
+static volatile int32_t rumble_epoch;
+static volatile int32_t rumble_foreground = -1;
+static int rumble_ready_state = -1;
 static int pad_rumble;               // the open gamepad has rumble motors
 static volatile int32_t pad_labels[4];  // ... and the labels of its south, east, west, north buttons (PAD_LABEL_*), any thread
 static int pad_east_a;               // ... and labels its east face button A (Nintendo layout under TOTK_PAD_LAYOUT=auto)
@@ -530,12 +531,10 @@ static void scan_pads(void) {
         else SDL_CloseGamepad(pad);
         pad = NULL;
         pad_hidden = 0;
-        plat_xchg32(&rumble_ready, 0);
-        rumble_cancel();
+        plat_inc32(&rumble_epoch);
     }
     if (pad) {
-        plat_xchg32(&rumble_ready, 0);
-        rumble_cancel();
+        plat_inc32(&rumble_epoch);
         SDL_CloseGamepad(pad); pad = NULL; sensor_pad = 0; sensor_ok = 0;
         // Its bias and an attempt collecting from it go with it; the next pad gets its own in pad_bias_select.
         motion_bias_reset(motion_global());
@@ -555,9 +554,9 @@ static void scan_pads(void) {
             }
     SDL_free(ids);
     if (!pad) return;
+    plat_inc32(&rumble_epoch);
     pad_hidden = steam_hidden_n && steam_hidden_id(SDL_GetGamepadID(pad));
     pad_rumble = SDL_GetBooleanProperty(SDL_GetGamepadProperties(pad), SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false);
-    plat_xchg32(&rumble_ready, pad_rumble);
     pad_east_a = SDL_GetGamepadButtonLabel(pad, SDL_GAMEPAD_BUTTON_EAST) == SDL_GAMEPAD_BUTTON_LABEL_A;
     for (int i = 0; i < 4; i++) {
         SDL_GamepadButtonLabel lb = SDL_GetGamepadButtonLabel(pad, pad_sdl[PAD_SOUTH + i]);
@@ -578,6 +577,18 @@ static void scan_pads(void) {
     rt_log("input: gamepad \"%s\" %04x:%04x%s (%s, %s, east button %s)", SDL_GetGamepadName(pad), rv, rp,
            steam_virtual(pad) ? " Steam Input" : "", pad_rumble ? "rumble" : "no rumble",
            motion ? "gyro and accelerometer" : "no motion sensors", pad_east_a ? "labelled A" : "not labelled A");
+}
+
+// Under lock, state 1. Input and rumble share one retry deadline while the pad is absent.
+static void poll_pads(void) {
+    SDL_UpdateGamepads();
+    int connected = pad && SDL_GamepadConnected(pad);
+    if (connected && !pad_hidden) return;
+    uint64_t now_ms = plat_now_ns() / 1000000u;
+    if ((pad && !connected) || now_ms >= next_scan_ms) {
+        scan_pads();
+        next_scan_ms = now_ms + RESCAN_MS;
+    }
 }
 
 // Under lock: the layout of the open gamepad, picked again when a setting or the gamepad changed; logs each change.
@@ -666,6 +677,7 @@ static void start(void) {
     binds_refresh();
     const char *e = cfg_get("TOTK_INPUT");
     if (e && !strcmp(e, "none")) { state = -1; rt_log("input: disabled (TOTK_INPUT=none)"); return; }
+    SDL_SetHintWithPriority("SDL_JOYSTICK_HIDAPI_SWITCH2_EXPERIMENTAL_HD", "1", SDL_HINT_DEFAULT);
     steam_reveal();
     // SDL drops gamepad button presses and stick movements (and leaves the polled state unchanged) while its own
     // window lacks keyboard focus (SDL_PrivateJoystickShouldIgnoreEvent in SDL_joystick.c; centring and releases
@@ -810,8 +822,7 @@ static void wheel_route(uint64_t *bp, int32_t sl[2], int32_t sr[2]) {
 
 // Under lock, state 1: the open gamepad's inputs by position (pd[PAD_*] != 0 held); 0 without a connected gamepad.
 static int pad_physical(uint8_t pd[PAD_COUNT]) {
-    if ((!pad || !SDL_GamepadConnected(pad) || pad_hidden) && plat_now_ns() / 1000000u >= next_scan) { next_scan = plat_now_ns() / 1000000u + RESCAN_MS; scan_pads(); }
-    SDL_UpdateGamepads();
+    poll_pads();
     if (!pad || !SDL_GamepadConnected(pad)) return 0;
     for (int p = PAD_SOUTH; p < PAD_ZL; p++) pd[p] = SDL_GetGamepadButton(pad, pad_sdl[p]);
     pd[PAD_ZL] = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > TRIGGER_ON;
@@ -1240,83 +1251,67 @@ int input_rumble_triggers_enabled(void) {
     return cfg_bool("TOTK_RUMBLE_TRIGGERS");
 }
 
-// The rumble worker. input_rumble only stores the newest request (rq) and wakes the worker; the worker sends it to the
-// gamepad. A Bluetooth HID write can block for tens of milliseconds, and the callers are the guest thread that runs
-// SendVibrationValue and every path that takes `lock`, so no SDL rumble call is made on them. Requests that pile up
-// while the worker is in a write are dropped except the newest (Savage Wind Recomp, commit a8ad674, does the same for
-// issue #730).
-//
-// The worker takes its own handle on the open gamepad under `lock` (SDL_OpenGamepad of an open pad's id returns the same
-// object with its reference count raised) and releases `lock` before the write, so a scan_pads close of `pad` meanwhile
-// only drops one reference and the object lives until the worker's SDL_CloseGamepad. SDL itself serialises the write
-// with its other joystick calls (SDL_RumbleJoystick runs under the joystick lock), so a poll or motion_main's
-// SDL_UpdateGamepads that lands inside a slow write still waits for it; the thread that sends rumble and the other
-// `lock` users that make no SDL gamepad call do not.
-typedef struct { uint16_t low, high; uint32_t ms; int pending; } RumbleReq;
-static PlatMutex rq_lock = PLAT_MUTEX_INIT;   // guards rq, rumble_stop and rumble_thread; taken after `lock`, never before it
-static PlatCond rq_cond = PLAT_COND_INIT;
-static RumbleReq rq;
-static int rumble_stop;
-static PlatThread *rumble_thread;
+uint32_t input_rumble_generation(void) {
+    // Focus/config observation does not take the SDL device lock. Stamp fresh
+    // publications after a focus transition, not when the worker notices it later.
+    const char *enabled = cfg_get("TOTK_RUMBLE");
+    int on = ikb_foreground() && (!enabled || strcmp(enabled, "0"));
+    int previous = plat_xchg32(&rumble_foreground, on);
+    if (previous >= 0 && previous != on) plat_inc32(&rumble_epoch);
+    return (uint32_t)plat_cas32(&rumble_epoch, 0, 0);
+}
 
-static void rumble_write(uint16_t low, uint16_t high, uint32_t ms) {
-    SDL_Gamepad *g = NULL;
-    int triggers = input_rumble_triggers_enabled();
+int input_rumble_service(uint32_t *generation) {
     plat_mutex_lock(&lock);
-    if (state == 1 && pad && pad_rumble) g = SDL_OpenGamepad(SDL_GetGamepadID(pad));
+    if (!state) start();
+    if (state == 1) poll_pads();
+    *generation = input_rumble_generation();
+    int ready = state == 1 && pad && pad_rumble && plat_cas32(&rumble_foreground, 0, 0);
+    if (!ready && rumble_ready_state == 1 && pad)
+        SDL_RumbleGamepadFrequenciesEx(pad, 0, 160, 0, 320, 0, 160, 0, 320, 0);
+    rumble_ready_state = ready;
     plat_mutex_unlock(&lock);
-    if (!g) return;
-    SDL_RumbleGamepad(g, low, high, ms);
-    if (triggers) SDL_RumbleGamepadTriggers(g, high, high, ms);   // unsupported pads return false: ignored
-    SDL_CloseGamepad(g);
+    return ready;
 }
 
-static void rumble_main(void *arg) {
-    (void)arg;
-    plat_mutex_lock(&rq_lock);
-    for (;;) {
-        while (!rq.pending && !rumble_stop) plat_cond_wait(&rq_cond, &rq_lock);
-        if (!rq.pending) break;
-        RumbleReq r = rq;
-        rq.pending = 0;
-        plat_mutex_unlock(&rq_lock);
-        rumble_write(r.low, r.high, r.ms);
-        plat_mutex_lock(&rq_lock);
+void input_rumble_shutdown_device(void) {
+    plat_mutex_lock(&lock);
+    if (pad) {
+        SDL_RumbleGamepadFrequenciesEx(pad, 0, 160, 0, 320, 0, 160, 0, 320, 0);
+        SDL_CloseGamepad(pad); pad = NULL;
     }
-    plat_mutex_unlock(&rq_lock);
+    if (state == 1) SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+    state = 2;
+    sensor_pad = 0; sensor_ok = 0;
+    plat_inc32(&rumble_epoch);
+    plat_mutex_unlock(&lock);
 }
 
-// Stops the motors and the worker at exit: a pad keeps its last request running for its duration otherwise.
-static void rumble_exit(void) {
-    plat_mutex_lock(&rq_lock);
-    PlatThread *t = rumble_thread;
-    rq = (RumbleReq){0, 0, 0, 1};
-    rumble_stop = 1;
-    plat_cond_signal(&rq_cond);
-    plat_mutex_unlock(&rq_lock);
-    if (t) plat_thread_join_ns(t, 300000000ull);   // a write stuck past this is left to the exit
-}
-
-// Drops the request that has not been sent yet (the gamepad it was for went away). A request in flight holds its own
-// handle and ends by itself. Under lock.
-static void rumble_cancel(void) {
-    plat_mutex_lock(&rq_lock);
-    rq.pending = 0;
-    plat_mutex_unlock(&rq_lock);
-}
-
-int input_rumble(uint16_t low, uint16_t high, uint32_t ms) {
-    int ok = __atomic_load_n(&rumble_ready, __ATOMIC_ACQUIRE);
-    if (!ok) return 0;
-    plat_mutex_lock(&rq_lock);
-    if (!rumble_thread && !rumble_stop) {
-        rumble_thread = plat_thread_new(rumble_main, NULL, "rumble");
-        if (!rumble_thread) rt_fatal("input: cannot start the rumble thread");
-        atexit(rumble_exit);
+int input_rumble_hd_epoch(float left_low_amplitude, float left_low_frequency,
+                    float left_high_amplitude, float left_high_frequency,
+                    float right_low_amplitude, float right_low_frequency,
+                    float right_high_amplitude, float right_high_frequency,
+                    uint32_t ms, uint32_t generation) {
+    int ok = -1;
+    static int triggers = -1;
+    static unsigned seen;
+    if (triggers < 0 || seen != cfg_version()) seen = cfg_version(), triggers = input_rumble_triggers_enabled();
+    plat_mutex_lock(&lock);
+    uint32_t current = input_rumble_generation();
+    if (state == 1 && pad && pad_rumble && SDL_GamepadConnected(pad) &&
+        (generation == current || (!generation && current == 1))) {
+        ok = SDL_RumbleGamepadFrequenciesEx(pad,
+                                             left_low_amplitude, left_low_frequency,
+                                             left_high_amplitude, left_high_frequency,
+                                             right_low_amplitude, right_low_frequency,
+                                             right_high_amplitude, right_high_frequency, ms);
+        if (triggers) {
+            float trigger_a = right_high_amplitude > left_high_amplitude ? right_high_amplitude : left_high_amplitude;
+            SDL_RumbleGamepadTriggers(pad, rumble_motor(trigger_a, 1, 1), rumble_motor(trigger_a, 1, 1), ms);
+        }
+        if (ok) SDL_UpdateGamepads();
     }
-    rq = (RumbleReq){low, high, ms, 1};
-    plat_cond_signal(&rq_cond);
-    plat_mutex_unlock(&rq_lock);
+    plat_mutex_unlock(&lock);
     return ok;
 }
 

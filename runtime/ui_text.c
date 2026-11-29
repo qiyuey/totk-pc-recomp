@@ -307,10 +307,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_GYRO_AUTO_BIAS_DESC] = "Learns the drift left in the gyro whenever the controller lies still on a "
                                     "table, and subtracts it. For a bow aim that slowly slides even after "
                                     "calibration. A controller held in the hand is not learned from. Experimental.",
-    [UI_MENU_RUMBLE_STRENGTH] = "Vibration strength",
-    [UI_MENU_RUMBLE_STRENGTH_DESC] = "How strong the controller vibrates.",
-    [UI_MENU_RUMBLE_CURVE] = "Vibration curve",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "Lower values make weak vibration stronger.",
     [UI_MENU_RUMBLE_TRIGGERS] = "Trigger vibration (Xbox)",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Vibrates the triggers of an Xbox controller too.",
     [UI_MENU_PAD_LAYOUT] = "Button layout",
@@ -988,10 +984,6 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_GYRO_AUTO_BIAS_DESC] = "Измеряет остаточный дрейф гироскопа, пока контроллер лежит на столе, и вычитает "
                                     "его. Для прицела лука, который медленно уплывает даже после калибровки. В руке "
                                     "контроллер не измеряется. Экспериментально.",
-    [UI_MENU_RUMBLE_STRENGTH] = "Сила вибрации",
-    [UI_MENU_RUMBLE_STRENGTH_DESC] = "Насколько сильно вибрирует контроллер.",
-    [UI_MENU_RUMBLE_CURVE] = "Кривая вибрации",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "Чем ниже значение, тем сильнее слабая вибрация.",
     [UI_MENU_RUMBLE_TRIGGERS] = "Вибрация триггеров (Xbox)",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Вибрация и в триггерах контроллера Xbox.",
     [UI_MENU_PAD_LAYOUT] = "Раскладка кнопок",
@@ -1568,10 +1560,6 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_GYRO_AUTO_BIAS_DESC] = "Mede o desvio que resta no giroscópio sempre que o controle fica parado sobre a "
                                     "mesa e o subtrai. Para a mira do arco que desliza devagar mesmo após a "
                                     "calibração. Na mão, o controle não é medido. Experimental.",
-    [UI_MENU_RUMBLE_STRENGTH] = "Intensidade da vibração",
-    [UI_MENU_RUMBLE_STRENGTH_DESC] = "Quão forte o controle vibra.",
-    [UI_MENU_RUMBLE_CURVE] = "Curva da vibração",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "Valores menores deixam a vibração fraca mais forte.",
     [UI_MENU_RUMBLE_TRIGGERS] = "Vibração dos gatilhos (Xbox)",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Também vibra os gatilhos de um controle de Xbox.",
     [UI_MENU_PAD_LAYOUT] = "Layout dos botões",
@@ -2328,10 +2316,6 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_GYRO_AUTO_BIAS] = "静止时学习陀螺仪漂移",
     [UI_MENU_GYRO_AUTO_BIAS_DESC] = "手柄平放在桌上不动时测量陀螺仪的剩余漂移并将其减去。适用于校准后弓箭准星仍缓慢漂"
                                     "移的情况。手持时不会测量。实验性功能。",
-    [UI_MENU_RUMBLE_STRENGTH] = "振动强度",
-    [UI_MENU_RUMBLE_STRENGTH_DESC] = "手柄振动的强弱。",
-    [UI_MENU_RUMBLE_CURVE] = "振动曲线",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "数值越低，弱振动越强。",
     [UI_MENU_RUMBLE_TRIGGERS] = "扳机振动（Xbox）",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Xbox 手柄的扳机也会振动。",
     [UI_MENU_PAD_LAYOUT] = "按键布局",
@@ -3238,10 +3222,6 @@ static const char *const text_de[UI_TEXT_COUNT] = {
                                     "einem Tisch liegt, und zieht sie ab. Für Bogenzielen, das auch nach der "
                                     "Kalibrierung langsam wegdriftet. Von einem Controller in der Hand wird nicht "
                                     "gelernt. Experimentell.",
-    [UI_MENU_RUMBLE_STRENGTH] = "Vibrationsstärke",
-    [UI_MENU_RUMBLE_STRENGTH_DESC] = "Wie stark der Controller vibriert.",
-    [UI_MENU_RUMBLE_CURVE] = "Vibrationskurve",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "Niedrigere Werte verstärken schwache Vibration.",
     [UI_MENU_RUMBLE_TRIGGERS] = "Trigger-Vibration (Xbox)",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Lässt auch die Trigger eines Xbox-Controllers vibrieren.",
     [UI_MENU_PAD_LAYOUT] = "Tastenbelegung",
@@ -4152,10 +4132,6 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
                                     "immobile sur une table, et la soustrait. Pour une visée à l'arc qui glisse "
                                     "lentement même après le calibrage. Une manette tenue en main n'est pas prise en "
                                     "compte. Expérimental.",
-    [UI_MENU_RUMBLE_STRENGTH] = "Intensité des vibrations",
-    [UI_MENU_RUMBLE_STRENGTH_DESC] = "La force des vibrations de la manette.",
-    [UI_MENU_RUMBLE_CURVE] = "Courbe des vibrations",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "Des valeurs plus basses renforcent les vibrations faibles.",
     [UI_MENU_RUMBLE_TRIGGERS] = "Vibration des gâchettes (Xbox)",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Fait aussi vibrer les gâchettes d'une manette Xbox.",
     [UI_MENU_PAD_LAYOUT] = "Disposition des boutons",
@@ -5078,10 +5054,6 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_GYRO_AUTO_BIAS_DESC] = "Aprende la deriva que queda en el giroscopio cada vez que el mando está quieto "
                                     "sobre una mesa, y la resta. Para una mira del arco que se desliza lentamente "
                                     "incluso tras calibrar. No aprende de un mando sostenido en la mano. Experimental.",
-    [UI_MENU_RUMBLE_STRENGTH] = "Intensidad de la vibración",
-    [UI_MENU_RUMBLE_STRENGTH_DESC] = "Con qué fuerza vibra el mando.",
-    [UI_MENU_RUMBLE_CURVE] = "Curva de vibración",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "Los valores bajos refuerzan la vibración débil.",
     [UI_MENU_RUMBLE_TRIGGERS] = "Vibración de gatillos (Xbox)",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Hace vibrar también los gatillos de un mando Xbox.",
     [UI_MENU_PAD_LAYOUT] = "Distribución de botones",
@@ -5992,10 +5964,6 @@ static const char *const text_it[UI_TEXT_COUNT] = {
                                     "su un tavolo, e la sottrae. Per una mira con l'arco che scivola lentamente anche "
                                     "dopo la calibrazione. Un controller tenuto in mano non viene usato per "
                                     "l'apprendimento. Sperimentale.",
-    [UI_MENU_RUMBLE_STRENGTH] = "Intensità della vibrazione",
-    [UI_MENU_RUMBLE_STRENGTH_DESC] = "Quanto forte vibra il controller.",
-    [UI_MENU_RUMBLE_CURVE] = "Curva della vibrazione",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "Valori più bassi rendono più forte la vibrazione debole.",
     [UI_MENU_RUMBLE_TRIGGERS] = "Vibrazione dei grilletti (Xbox)",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Fa vibrare anche i grilletti di un controller Xbox.",
     [UI_MENU_PAD_LAYOUT] = "Disposizione dei pulsanti",
@@ -6905,10 +6873,6 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_GYRO_AUTO_BIAS_DESC] = "Leert de drift die in de gyro overblijft wanneer de controller stil op een tafel "
                                     "ligt, en trekt die af. Voor een boogrichting die zelfs na kalibratie langzaam "
                                     "wegglijdt. Van een controller in de hand wordt niet geleerd. Experimenteel.",
-    [UI_MENU_RUMBLE_STRENGTH] = "Trilsterkte",
-    [UI_MENU_RUMBLE_STRENGTH_DESC] = "Hoe sterk de controller trilt.",
-    [UI_MENU_RUMBLE_CURVE] = "Trilcurve",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "Lagere waarden maken zwak trillen sterker.",
     [UI_MENU_RUMBLE_TRIGGERS] = "Triggertrilling (Xbox)",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Laat ook de triggers van een Xbox-controller trillen.",
     [UI_MENU_PAD_LAYOUT] = "Knopindeling",
@@ -7744,10 +7708,6 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_GYRO_AUTO_BIAS] = "静止時のジャイロドリフト学習",
     [UI_MENU_GYRO_AUTO_BIAS_DESC] = "コントローラーが机の上に静かに置かれているたびに、ジャイロに残ったドリフトを学習して差し引きます。キャリブレーション後も"
                                     "弓の狙いがゆっくりずれる場合に使います。手に持っているコントローラーからは学習しません。実験的な機能です。",
-    [UI_MENU_RUMBLE_STRENGTH] = "振動の強さ",
-    [UI_MENU_RUMBLE_STRENGTH_DESC] = "コントローラーの振動の強さです。",
-    [UI_MENU_RUMBLE_CURVE] = "振動カーブ",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "値を下げると弱い振動が強くなります。",
     [UI_MENU_RUMBLE_TRIGGERS] = "トリガーの振動 (Xbox)",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Xbox コントローラーのトリガーも振動させます。",
     [UI_MENU_PAD_LAYOUT] = "ボタン配置",
@@ -8501,10 +8461,6 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_GYRO_AUTO_BIAS] = "정지 시 자이로 드리프트 학습",
     [UI_MENU_GYRO_AUTO_BIAS_DESC] = "컨트롤러가 책상 위에 가만히 놓여 있을 때마다 자이로에 남은 드리프트를 학습해 뺍니다. 보정 후에도 활 조준이 천천히 흘러갈 때 쓰세요. 손에 "
                                     "든 컨트롤러로는 학습하지 않습니다. 실험적 기능입니다.",
-    [UI_MENU_RUMBLE_STRENGTH] = "진동 세기",
-    [UI_MENU_RUMBLE_STRENGTH_DESC] = "컨트롤러 진동의 세기입니다.",
-    [UI_MENU_RUMBLE_CURVE] = "진동 곡선",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "값을 낮추면 약한 진동이 강해집니다.",
     [UI_MENU_RUMBLE_TRIGGERS] = "트리거 진동 (Xbox)",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Xbox 컨트롤러의 트리거도 진동시킵니다.",
     [UI_MENU_PAD_LAYOUT] = "버튼 배치",
@@ -9242,10 +9198,6 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_GYRO_AUTO_BIAS_DESC] = "Học độ trôi còn lại trong con quay mỗi khi tay cầm nằm yên trên bàn, rồi trừ nó đi. Dành "
                                     "cho cú ngắm cung từ từ trượt dù đã hiệu chỉnh. Tay cầm đang cầm trên tay thì không được "
                                     "học. Thử nghiệm.",
-    [UI_MENU_RUMBLE_STRENGTH] = "Cường độ rung",
-    [UI_MENU_RUMBLE_STRENGTH_DESC] = "Tay cầm rung mạnh đến mức nào.",
-    [UI_MENU_RUMBLE_CURVE] = "Đường cong rung",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "Giá trị thấp hơn làm rung yếu mạnh lên.",
     [UI_MENU_RUMBLE_TRIGGERS] = "Rung cò (Xbox)",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Rung cả các cò của tay cầm Xbox.",
     [UI_MENU_PAD_LAYOUT] = "Bố cục nút",

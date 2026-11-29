@@ -24,6 +24,7 @@
 #include "gfx_wsys.h"
 #include "host.h"
 #include "nvn_api.h"
+#include "input.h"
 #include "platform/platform.h"
 #include "ui/menu.h"
 #include "vk.h"
@@ -83,6 +84,7 @@ void gfx_window_focus_changed(int in) {
 void gfx_window_closed(void) {
     int restart = plat_cas32(&g_restart, 0, 0) != 0;
     rt_log("gfx: window closed; %s", restart ? "restarting" : "exiting");
+    input_vibration_shutdown();
     fs_failed_summary();
     fs_save_flush();
     vk_pipeline_save();

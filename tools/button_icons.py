@@ -23,7 +23,7 @@ keyboard and mouse ones every image (PC_HUD_TEXTURES: A, B, X, Y, L, ZL and the 
 pc_binds. The font's glyphs use pc_binds(text=True): a text prompt shows Y as T, the button guide the left mouse button.
 Prompts drawn as fixed images (some tutorial animations) keep the Switch icons.
 
-Needs fontTools (tools/requirements-installer.txt, tools/requirements-py314.txt).
+Needs fontTools (tools/requirements-installer.txt, tools/requirements.txt).
 """
 import io
 import struct

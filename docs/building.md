@@ -17,9 +17,9 @@ Versions are the ones the build was verified with; newer patch releases are fine
 |---|---|---|---|
 | MSYS2 UCRT64 | clang/lld 23.1.3 | msys2.org installer to `C:\msys64`, packages below | compiling the generated C and the runtime |
 | Visual Studio Build Tools | 2026, C++ workload, Windows SDK 10.0.26100 | winget `Microsoft.VisualStudio.BuildTools` with `--add Microsoft.VisualStudio.Workload.VCTools --includeRecommended` | the linker .NET NativeAOT calls |
-| .NET SDK | 10.0 | winget `Microsoft.DotNet.SDK.10` | the shader translator (`totk_xlate.exe`) |
+| .NET SDK | 11.0.100 | winget `Microsoft.DotNet.SDK.11` | the shader translator (`totk_xlate.exe`) |
 | Vulkan SDK | 1.4.363 | winget `KhronosGroup.VulkanSDK` | validation layers, `vulkaninfo` |
-| uv | 0.13 | standalone installer from astral.sh | the two Python environments |
+| uv | 0.13 | standalone installer from astral.sh | the Python environment |
 | hactool | 1.4.0 @ `1d64a83` | `.venv\Scripts\python tools\build_hactool.py`, see below | NCA and update extraction |
 
 MSYS2 packages, after `pacman -Syuu` (run it twice; the first pass updates the core and exits):
@@ -52,20 +52,45 @@ PATH:
 
 hactool reads `-k <prod.keys>`; MSYS2 shells set `HOME`, which hides its default key location, so pass `-k` there.
 
+## Custom SDL3 with HD rumble
+
+This workspace build requires the custom SDL3 frequency-band API. On Windows, `tools/build_game.py` uses
+`../SDL3/include` and `../SDL3/build/windows-x64-release/Release/SDL3.lib` and `SDL3.dll` by default.
+Override them together with `TOTK_SDL3_INCLUDE` (the directory containing `SDL3/`), `TOTK_SDL3_LIB`
+(the directory containing `SDL3.lib` or `libSDL3.dll.a`) and `TOTK_SDL3_DLL` (the matching DLL).
+These settings also override SDL from `--deps`; all other upstream dependency and toolchain choices stay intact.
+Missing custom headers or libraries stop the build instead of silently using stock SDL. Linux builds require
+`TOTK_SDL3_INCLUDE` and `TOTK_SDL3_LIB` pointing to a matching custom Linux SDL build.
+
+Game vibration keeps the left/right low/high amplitudes and frequencies through `ov_input.c`, `input.c`, and
+`SDL_RumbleGamepadFrequenciesEx`. The custom SDL driver handles conventional pads. The runtime retains upstream
+controller discovery, polling, thread locking and optional trigger effects. Application strength defaults to 100%,
+which preserves the original amplitude. Set `rumble_strength` in `totk.ini` to attenuate it.
+The legacy curve key has no effect. SDL receives the final normalized amplitudes without another gain.
+
+Scalar and stereo batch requests now publish to an event-driven owner; the guest
+thread does not wait on SDL. New output has no 4/10 ms software send gate. The
+owner preserves per-side 250 ms freshness, raw readback, focus/permission stops,
+connection generations, retries and normal-exit draining. The matching Windows
+libusb runtime is copied from the selected SDL package; override with
+`TOTK_SDL3_LIBUSB_DLL` if needed. Its unmodified LGPL licence is deployed beside
+it. Run `.venv/Scripts/python tests/vibration_check.py` for asset-free owner
+regressions. Explicit `--device` enables a synthetic low-amplitude 057e:2069 test;
+`--device-log build/vibration-device.log` retains its local transport trace.
+
+
 ## Build
 
 From the repository root, in PowerShell. Every step that depends on the game version takes it as `<ver>`: `v143` for
 1.4.3, `v121` for 1.2.1 or `v110` for 1.1.0. The tools default to `v121` when `--version` is left out. Saves load on any
 of them.
 
-1. Python environments (once). `.venv` runs the lifter and the build; `.venv-py314` runs the extraction scripts, which
-   need the stdlib `compression.zstd` of Python 3.14:
+1. Create one Python 3.14 environment for the lifter, build, extraction, shaders and tests. Extraction and shader
+   scripts need the stdlib `compression.zstd`:
 
    ```powershell
-   uv venv --python 3.12 .venv
+   uv venv --python 3.14 .venv
    uv pip install --python .venv/Scripts/python.exe -r tools/requirements.txt
-   uv venv --python 3.14 .venv-py314
-   uv pip install --python .venv-py314/Scripts/python.exe -r tools/requirements-py314.txt
    ```
 
 2. Copy `config.example.toml` to `config.local.toml` and set the paths to your base game, the update and your console's
@@ -76,7 +101,7 @@ of them.
    `extracted` goes there instead, and `build_game.py` reads the ExeFS and RomFS from there:
 
    ```powershell
-   .venv-py314\Scripts\python tools\extract.py
+   .venv\Scripts\python tools\extract.py
    ```
 
    `--skip-base-romfs` leaves out the base game's 17 GB RomFS image (`extracted0omfs`): no build step reads it, and
@@ -94,9 +119,16 @@ of them.
 
    ```powershell
    .venv\Scripts\python recomp\gen.py --exefs build\extracted\<ver>\exefs --out generated\<ver> --patches recomp\patches-<ver>.txt
-   .venv-py314\Scripts\python tools\make_romfs_patches.py --version <ver>
+   .venv\Scripts\python tools\make_romfs_patches.py --version <ver>
    .venv\Scripts\python tools\build_game.py --version <ver>
    ```
+
+   Local Windows MSYS2 builds use `-O2 -flto=thin` for the runtime and generated game code, with ThinLTO at link time.
+   Pass `--cpu znver4` to build for an AMD Zen 4 machine, as in the local Savage Wind build. The default remains
+   x86-64-v3. The x86-64-v2 and prebuilt-runtime build paths use native objects.
+
+   Place a personal Windows icon at `game/totk-local.ico` to embed it in locally built executables. The ignored
+   `game/` folder keeps the icon available across clean builds.
 
    `--cpu v2` targets x86-64-v2 (SSE4.2, no AVX2/FMA) for older CPUs; the default `v3` needs AVX2. The v2 build links
    `runtime/fma.c`, a correctly rounded software fma the FP lowering needs, and runs slower. Inline assembly,
@@ -106,7 +138,7 @@ of them.
 
    `gen.py` sizes its emit pool from the CPU count and the free memory; `--jobs N` sets it, and so does the environment variable `TOTK_LIFT_JOBS=N`, which the installer's lift step honours too (it has no `--jobs`). When a worker runs out of memory, the pool restarts with half the workers (`emit: out of memory with N workers, retrying with M`), down to one; only an out-of-memory error with one worker fails the step. A later lift into the same `--out` lifts again only the chunks whose inputs changed (`<mod>/lift_cache.json`, see the top of `recomp/gen.py`); `--no-cache`, or `TOTK_LIFT_CACHE=0` (which the installer's lift step honours too), lifts every chunk.
 
-   Lifting takes about 15 s, a clean compile about 200 s on 24 threads; later builds recompile only what changed.
+   Lifting takes about 15 s. Clean builds compile all generated chunks, and later builds recompile only what changed.
    A compiler cache in front of clang shortens it further: with `SCCACHE` set to an sccache executable, `build_game.py`
    writes it into the ninja file ahead of `cc`, and every lift rewrites the generated chunks with the same contents, so
    a second build of the same version hits all of their objects:
@@ -152,7 +184,7 @@ of them.
    for the shared shader list:
 
    ```powershell
-   .venv-py314\Scripts\python tools\prepare_shaders.py build\<ver> --version <ver>
+   .venv\Scripts\python tools\prepare_shaders.py build\<ver> --version <ver>
    ```
 
    Without this step the first launch compiles shaders and pipelines during play and stutters until the caches fill.
@@ -238,7 +270,7 @@ Before a commit:
 - `build\<ver>\totk.exe --selftest`: layout, dispatch table and host-function registry, without game files.
 
 A change to the button prompts (`tools/make_romfs_patches.py --prompts`, `tools/button_icons.py`) passes
-`.venv-py314\Scripts\python tests\romfs_prompts_test.py`, which runs the tool on a RomFS it makes itself (no game
+`.venv\Scripts\python tests\romfs_prompts_test.py`, which runs the tool on a RomFS it makes itself (no game
 files); a change to the settings passes `totk.exe --probe-cfg` and `python tests\settings_doc_check.py`, which fails
 when a setting is described neither in `totk.ini.example` nor in [settings.md](settings.md).
 HUD pane/animation and generator naming regressions run with Python 3.14+: `tests/hud_layout_test.py`.
@@ -285,7 +317,7 @@ Runtime probes, each a mode of `totk.exe` (the list is at the top of `runtime/ma
 part of `--probe-vkexec` translate shaders of the census below: they look for `build/<ver>/shaders/jobs.json` of the
 exe's own version first, then of the other one.
 
-Shaders: `.venv-py314\Scripts\python tools\shader_census.py --version <ver> --translate` extracts every Maxwell shader
+Shaders: `.venv\Scripts\python tools\shader_census.py --version <ver> --translate` extracts every Maxwell shader
 to `build\<ver>\shaders\` and runs it through the translator and `spirv-val`; failure groups go to `failures.txt`.
 `tools\xlate_smoke.py` checks the translator alone, without game files.
 

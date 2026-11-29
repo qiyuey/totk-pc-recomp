@@ -105,6 +105,55 @@ CLANG = UCRT / 'clang.exe' if WIN else on_path('clang')
 NINJA = UCRT / 'ninja.exe' if WIN else on_path('ninja')
 SDL3_DLLS = [UCRT / 'SDL3.dll', UCRT / 'libiconv-2.dll', UCRT / 'libopus-0.dll'] if WIN else []
 
+
+# Keep the workspace HD-rumble SDL headers, import library and DLL together. Never silently link the system SDL.
+SDL3_INCLUDE = None
+SDL3_LINK = None
+
+
+def configure_sdl3(dlls):
+    """Select the user's SDL build after --deps, so release dependencies cannot replace it."""
+    global SDL3_INCLUDE, SDL3_LINK
+    workspace_sdl = ROOT.parent / 'SDL3'
+    release = workspace_sdl / 'build' / 'windows-x64-release' / 'Release'
+    SDL3_INCLUDE = Path(os.environ.get('TOTK_SDL3_INCLUDE', workspace_sdl / 'include')).resolve()
+    lib_dir = Path(os.environ.get('TOTK_SDL3_LIB', release)).resolve()
+    candidates = ('SDL3.lib', 'libSDL3.dll.a') if WIN else ('libSDL3.so', 'libSDL3.a')
+    SDL3_LINK = next((lib_dir / name for name in candidates if (lib_dir / name).is_file()), None)
+    dll = Path(os.environ.get('TOTK_SDL3_DLL', release / 'SDL3.dll')).resolve() if WIN else None
+    header = SDL3_INCLUDE / 'SDL3' / 'SDL_gamepad.h'
+    if not header.is_file() or 'SDL_RumbleGamepadFrequenciesEx' not in header.read_text(encoding='utf-8'):
+        sys.exit('Custom SDL3 HD-rumble headers required; set TOTK_SDL3_INCLUDE to your SDL3 include directory')
+    if SDL3_LINK is None:
+        sys.exit(f'Custom SDL3 library missing in {lib_dir}; set TOTK_SDL3_LIB to its library directory')
+    if WIN and not dll.is_file():
+        sys.exit(f'Custom SDL3 DLL missing: {dll}; set TOTK_SDL3_DLL to the matching DLL')
+    print(f'build_game: custom SDL3: {SDL3_INCLUDE}, {SDL3_LINK}' + (f', {dll}' if dll else ''))
+    if not WIN:
+        return dlls
+    dependencies = [p for p in dlls if p.name.lower() not in ('sdl3.dll', 'libusb-1.0.dll')]
+    # The custom SDL loads libusb dynamically, so import-table dependency scans
+    # cannot find it. Use the same package's configured library, not a PATH DLL.
+    usb_override = os.environ.get('TOTK_SDL3_LIBUSB_DLL')
+    usb_dll = Path(usb_override).resolve() if usb_override else dll.parent / 'libusb-1.0.dll'
+    required = bool(usb_override)
+    cache = lib_dir.parent / 'CMakeCache.txt'
+    if not usb_override and cache.is_file():
+        entries = cache.read_text(encoding='utf-8')
+        required = 'SDL_HIDAPI_LIBUSB_SHARED:BOOL=ON' in entries
+        library = next((line.split('=', 1)[1] for line in entries.splitlines()
+                        if line.startswith('LibUSB_LIBRARY:')), None)
+        if library and not usb_dll.is_file():
+            usb_dll = Path(library).parent / 'libusb-1.0.dll'
+    if required and not usb_dll.is_file():
+        sys.exit('Matching libusb runtime missing; set TOTK_SDL3_LIBUSB_DLL')
+    if usb_dll.is_file():
+        dependencies.append(usb_dll)
+        dependencies.append(ROOT / 'runtime/third_party/libusb/libusb-COPYING.txt')
+    # The final entry is SDL3: the post-link copier uses that to normalize its name.
+    return dependencies + [dll]
+
+
 # Flags for generated code as LAS Recomp builds it (Makefile GENFLAGS, Windows), plus -march for the FP/SIMD lowering.
 # --cpu v2 replaces the level for CPUs without AVX2/FMA; runtime/fma.c then supplies the correctly rounded fma the
 # lowering needs (runtime/simd.h).
@@ -113,13 +162,20 @@ GEN_FLAGS = ['-O1', '-fno-strict-aliasing', '-Wno-return-type', '-Wno-unused-lab
 RT_FLAGS = ['-O2', '-g', '-Wall', '-fno-strict-aliasing', '-march=x86-64-v3']
 
 
-def set_cpu(cpu):
-    """Target x86-64-v3 (the default) or x86-64-v2. RT_CPU_LEVEL lets runtime/main.c's self-test check the same
-    instruction set the build was compiled for."""
-    march = f'-march=x86-64-{cpu}'
-    GEN_FLAGS[GEN_FLAGS.index('-march=x86-64-v3')] = march
-    RT_FLAGS[RT_FLAGS.index('-march=x86-64-v3')] = march
-    RT_FLAGS.append(f'-DRT_CPU_LEVEL={3 if cpu == "v3" else 2}')
+def configure_optimization(args):
+    cpu = args.cpu
+    arch = 'znver4' if cpu == 'znver4' else f'x86-64-{cpu}'
+    march = f'-march={arch}'
+    for flags in (GEN_FLAGS, RT_FLAGS):
+        flags[flags.index('-march=x86-64-v3')] = march
+    RT_FLAGS.append(f'-DRT_CPU_LEVEL={2 if cpu == "v2" else 3}')
+
+    # The v2 build disassembles native objects before linking. Release builds use prebuilt runtime archives.
+    if WIN and cpu != 'v2' and not (args.toolchain or args.make_runtime_lib or args.runtime_lib):
+        GEN_FLAGS[0] = '-O2'
+        GEN_FLAGS.append('-flto=thin')
+        RT_FLAGS.append('-flto=thin')
+        LINK_FLAGS.extend(['-O2', march, '-flto=thin'])
 
 
 # Profile-guided optimisation (--pgo). Both modes compile the generated code at -O2, the level the profile's inlining and
@@ -141,7 +197,7 @@ def set_pgo(pgo, out):
     out/pgo/default_<id>.profraw every minute and at exit (runtime/platform win32.c), across runs. --pgo FILE: compile
     with that merged profile (tools/pgo.py merge). Functions the profile never saw run are optimised for size."""
     global PGO_INPUT
-    GEN_FLAGS[GEN_FLAGS.index('-O1')] = '-O2'
+    GEN_FLAGS[0] = '-O2'
     if pgo == 'gen':
         # absolute: the instrumented exe resolves the directory against its own working directory
         flags = [f'-fprofile-generate={cmd_arg((out / "pgo").resolve().as_posix())}']
@@ -161,7 +217,7 @@ if WIN:
     # _WIN32_WINNT: Windows 10, the port's minimum. MSYS2's headers default to it, llvm-mingw's (the release toolchain)
     # to Windows 7, which hides the per-monitor DPI functions gfx_window_win.c and dpi_probe_win.c call.
     RT_FLAGS.append('-D_WIN32_WINNT=0x0A00')
-    LINK_FLAGS = ['-fuse-ld=lld', '-Wl,--stack,16777216']
+    LINK_FLAGS = ['-fuse-ld=lld', '-mwindows', '-Wl,--stack,16777216']
     LINK_LIBS = ['-lpsapi', '-lbcrypt', '-lvulkan-1', '-luser32', '-lgdi32', '-ldwmapi', '-limm32', '-lwinmm', '-lole32', '-lshell32', '-luuid', '-lSDL3', '-lopus', '-l:libvpx.a', '-l:libzstd.a', '-l:libstdc++.a', '-l:libwinpthread.a']   # Vulkan back end; libvpx static (movies); libzstd static (resolution.c)
     VMA_INCLUDE = UCRT.parent / 'include' / 'vma'   # vk_mem_alloc.h; MSYS2 package vulkan-memory-allocator
 else:
@@ -504,8 +560,9 @@ def ninja_file(gen, out, mods, pool_depth, skip=(), prebuilt=(), runtime_lib=Non
     ffx = RUNTIME / 'third_party' / 'FidelityFX'
     ffx_inc = ' '.join(f'-I {cmd_path(d)}' for d in (ffx / 'sdk' / 'include', ffx / 'sdk' / 'src' / 'backends' / 'shared',
                                                      ffx / 'spirv'))   # FidelityFX/host headers, ffx_shader_blobs.h, ffx_shaders_vk.h
-    rt_inc = f'{inc} -I {cmd_path(out)} -I {vma} -I {imgui} {ffx_inc}'   # romfs_config.h, vk_mem_alloc.h (+ deps headers), imgui.h
+    rt_inc = f'{inc} -I {cmd_path(SDL3_INCLUDE)} -I {cmd_path(out)} -I {vma} -I {imgui} {ffx_inc}'   # romfs_config.h, vk_mem_alloc.h (+ deps headers), imgui.h
     libs = [f'-L {cmd_path(DEPS / "lib")}'] + (LLVM_LINK_LIBS if WIN else LINK_LIBS) if DEPS else LINK_LIBS
+    libs = [cmd_path(SDL3_LINK) if lib == '-lSDL3' else lib for lib in libs]
     # The map feeds tools/prof_report.py. Quote its literal path before Ninja expansion; -Xlinker preserves commas.
     map_arg = cmd_arg('--Map=' + flag_path(out / 'totk.map'))
     lines = [
@@ -568,9 +625,17 @@ def ninja_file(gen, out, mods, pool_depth, skip=(), prebuilt=(), runtime_lib=Non
         sources += [out / 'modules.c']
     for src in sources:
         o = runtime_object(out, src)
-        if src.suffix == '.rc':   # windres writes no depfile: the files totk.rc embeds are listed by hand
+        if src.suffix == '.rc':   # windres writes no depfile: list the embedded assets explicitly
+            icon = RUNTIME / 'totk.ico'
+            local_icon = ROOT / 'game' / 'totk-local.ico'
+            if WIN and not (make_lib or runtime_lib or TOOLCHAIN_BIN) and local_icon.is_file():
+                icon = local_icon
+                local_rc = out / 'totk-local.rc'
+                resource = src.read_text(encoding='utf-8').replace('"totk.ico"', f'"{icon.as_posix()}"')
+                write_if_changed(local_rc, resource)
+                src = local_rc
             lines.append(f'build {ninja_path(o)}: rc {ninja_path(src)} | {ninja_path(RUNTIME / "totk.manifest")} '
-                         f'{ninja_path(RUNTIME / "totk.ico")}')
+                         f'{ninja_path(icon)}')
         else:
             stamp_dep = (' | ' if not pgo else ' ') + ninja_path(stamp) if stamp else ''
             rule = 'cc_ffx' if src.is_relative_to(ffx / 'sdk') else 'cc_rt'
@@ -1066,8 +1131,8 @@ def mib(n):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--version', default='v121', help='game version (default v121)')
-    ap.add_argument('--cpu', choices=('v2', 'v3'), default='v3',
-                    help='target CPU level: v3 (AVX2/FMA, default) or v2 (SSE4.2, for older CPUs; slower)')
+    ap.add_argument('--cpu', choices=('v2', 'v3', 'znver4') if WIN else ('v2', 'v3'), default='v3',
+                    help='target CPU: v3 (AVX2/FMA, default), v2 (SSE4.2), or znver4 (Windows, AMD Zen 4)')
     ap.add_argument('--gen', type=Path, help='generated C directory (default generated/<version>)')
     ap.add_argument('--out', type=Path, help='build directory (default build/<version>)')
     ap.add_argument('--modules', help='comma-separated subset of the layout modules (default all)')
@@ -1116,7 +1181,7 @@ def main():
                     help='paths in build.ninja relative to the tools\' folder, also through .. (an install folder that '
                          'moves with its build kit and build folder)')
     args = ap.parse_args()
-    set_cpu(args.cpu)
+    configure_optimization(args)
     if args.portable:
         global PORTABLE
         PORTABLE = True
@@ -1129,7 +1194,7 @@ def main():
                      'an llvm-mingw directory')
         set_pgo(args.pgo, out)
     elif args.gen_o2:
-        GEN_FLAGS[GEN_FLAGS.index('-O1')] = '-O2'
+        GEN_FLAGS[0] = '-O2'
     extracted = None if args.exefs and args.romfs else work_dir() / 'extracted' / args.version
     paths = {'exefs': (args.exefs or extracted / 'exefs').resolve(),
              'romfs': (args.romfs or extracted / 'romfs').resolve(),
@@ -1167,6 +1232,7 @@ def main():
     if args.toolchain and WIN or args.deps and (args.toolchain or not WIN):   # Linux: --deps only, never deps-mingw
         DEPS = (args.deps or DEFAULT_DEPS).resolve()
         dlls = sorted((DEPS / 'bin').glob('*.dll')) if WIN else []
+    dlls = configure_sdl3(dlls)
     if DEPS and not WIN:
         # A release (--deps): Opus, libvpx and zstd go into the executable, so it needs no more than libc, Vulkan and
         # the libSDL3.so.0 beside it
@@ -1295,7 +1361,7 @@ def main():
         print(f'{below_root(exe)}: {mib(exe.stat().st_size)}')
         return
     for dll in dlls:   # dynamic SDL3 (zlib) and its libiconv (LGPL, unmodified DLL), found next to totk.exe
-        shutil.copy2(dll, exe.parent / dll.name)
+        shutil.copy2(dll, exe.parent / ('SDL3.dll' if dll == dlls[-1] and WIN else dll.name))
     sections, image = pe_sections(exe) if WIN else elf_sections(exe)
     print(f'{below_root(exe)}: file {mib(exe.stat().st_size)}, '
           f'image {mib(image)}; ' + ', '.join(f'{k} {mib(v)}' for k, v in sections.items() if k.startswith('.') and v))

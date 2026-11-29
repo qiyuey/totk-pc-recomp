@@ -65,7 +65,7 @@ lists them. The output is byte for byte the same as without it.
 
 Input: build/extracted/<version>/romfs (romfs.bin and index.json, verified by tools/extract.py). Output:
 build/<version>/romfs-patches/<path> by default (romfs-patches-<style> with --prompts, -<w>x<h> with --aspect,
-and -hud<a>x<b> with --hud), and <out>/manifest.tsv (path, size, SHA-256 of the overlay, SHA-256 of the original). Run with .venv-py314.
+and -hud<a>x<b> with --hud), and <out>/manifest.tsv (path, size, SHA-256 of the overlay, SHA-256 of the original). Run with .venv.
 
 The files go into <out>.part-<pid> beside <out>, which is renamed to <out> once complete (publish), so a folder is
 never seen half written and two runs for one folder do not mix their files. Without --background an older <out> is

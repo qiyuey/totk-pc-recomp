@@ -22,7 +22,7 @@ This repository is public. Game data lives outside it and every derived file sta
 ## Code
 
 - Build C with MSYS2 UCRT64 Clang (`C:\msys64\ucrt64\bin`). Generated C uses GNU extensions, so `cl.exe` is out. Call Ninja from that directory by full path or put it first on PATH.
-- Two Python environments: `.venv` (3.12) for the lifter and the build, `.venv-py314` for the extraction and shader scripts, which need `compression.zstd`.
+- Use one Python 3.14 environment, `.venv`, for the lifter, build, extraction, shaders and tests. Install `tools/requirements.txt`; extraction and shader scripts need the stdlib `compression.zstd`.
 - Generated C is never edited by hand: change the generator (`recomp/`).
 - Every lifter change passes the differential tests against Unicorn ([docs/building.md](docs/building.md), "Checks"). After changing `recomp/jumptables.py`, `tests\jumptables_check.py` reports 0 disagreements on 1.2.1 and 1.4.3.
 - `recomp/layout.py` alone decides module bases.
@@ -37,6 +37,10 @@ This repository is public. Game data lives outside it and every derived file sta
 ## Pull requests
 
 Preparing a pull request: target `dev`; the checks by changed area, the proof and the performance runs it carries are in [CONTRIBUTING.md](CONTRIBUTING.md), "Pull requests". Reviewing one: [docs/pr-review-kit/](docs/pr-review-kit/).
+
+## Fork maintenance
+
+Use ordinary focused commits in the personal fork. `origin` is `qiyuey/totk-pc-recomp`; `upstream` is the original `valentderah/totk-pc-recomp` repository. Follow [docs/FORK-MAINTENANCE.md](docs/FORK-MAINTENANCE.md). Preserve the historical FIX and recovery refs; do not amend it automatically or force-push published history. Integrate upstream only when requested, retaining custom SDL3 support. Push only to the personal fork when publication is requested. The single local FIX workflow no longer applies.
 
 ## Writing
 
