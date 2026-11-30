@@ -192,6 +192,7 @@ static int g_failed_flag() { return g_failed.load(std::memory_order_relaxed); }
 static int g_vk_ok;               // back end initialised for g_vk_fmt
 static VkFormat g_vk_fmt;
 static float g_font_scale;        // the scale of the uploaded font atlas; 0 when none is uploaded
+static int g_font_cjk = -1;        // the preferred CJK font in the uploaded atlas
 static float g_style_scale;       // the scale the style was last sized for
 static ImGuiStyle g_base_style;   // the menu's style at 1080 lines
 static uint64_t g_last_ns;
@@ -281,13 +282,21 @@ static int vk_up(const MenuTarget *t) {
 // 1080 lines, with the glyphs of the Japanese, Korean and Chinese language names merged in from a system font when
 // there is one (each language is named in its own script). A catalog row also holds menu text (Japanese, Korean,
 // Simplified Chinese), so every string of the row goes into the builder: the merged font must cover the whole menu
-// of that language, not only its name. Made again when the window height changes; the old texture goes after the
+// of that language, not only its name. Rebuilt for font scale or CJK preference changes; the old texture goes after the
 // queue is idle (CreateFontsTexture).
 static const ImWchar kRanges[] = {0x0020, 0x01B0, 0x0300, 0x0323, 0x0400, 0x052F, 0x1EA0, 0x1EF9, 0x2010, 0x2027, 0};
 static const struct { const char *lang; UiTextId name; } kCjk[] = {
     {"ja", UI_MENU_LANGNAME_JA}, {"ko", UI_MENU_LANGNAME_KO}, {"zh-Hans", UI_MENU_LANGNAME_ZH_HANS},
     {"zh-Hant", UI_MENU_LANGNAME_ZH_HANT},
 };
+static constexpr int kCjkCount = sizeof kCjk / sizeof *kCjk;
+
+static int preferred_cjk_font(void) {
+    const char *lang = menu_text_language();
+    for (int i = 0; i < kCjkCount; i++)
+        if (!strcmp(lang, kCjk[i].lang)) return i;
+    return -1;
+}
 
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 
@@ -331,17 +340,19 @@ static void add_row_glyphs(void *ctx, const char *text) {
     static_cast<ImFontGlyphRangesBuilder *>(ctx)->AddText(text);
 }
 
-static int fonts_up(float scale) {
-    enum { N = sizeof kCjk / sizeof *kCjk };
+static int fonts_up(float scale, int preferred) {
     ImFontAtlas *fa = ImGui::GetIO().Fonts;
     fa->Clear();
     ImFontConfig fc;
     fc.FontDataOwnedByAtlas = false;
     fa->AddFontFromMemoryTTF((void *)roboto_ttf, (int)sizeof roboto_ttf, 26.0f * scale, &fc, kRanges);
-    uint8_t *data[N] = {};
-    ImVector<ImWchar> ranges[N];
+    uint8_t *data[kCjkCount] = {};
+    ImVector<ImWchar> ranges[kCjkCount];
     int merged = 0;
-    for (int i = 0; i < N; i++) {
+    for (int slot = 0; slot < kCjkCount; slot++) {
+        // ImGui keeps the first source for a shared glyph. Give the menu language priority over fallback fonts.
+        int i = slot;
+        if (preferred >= 0 && slot <= preferred) i = slot == 0 ? preferred : slot - 1;
         char path[512];
         uint64_t size = 0;
         if (!plat_font_path(kCjk[i].lang, path, sizeof path) || !(data[i] = plat_file_read(path, &size))) continue;
@@ -377,8 +388,10 @@ static int fonts_up(float scale) {
     fa->ClearInputData();   // the glyphs are in the texture: the font files and the pixels are not needed again
     fa->ClearTexData();
     for (uint8_t *d : data) free(d);
-    rt_log("menu: font atlas at %.1f px, language names from %d of %d system fonts", 26.0f * scale, merged, (int)N);
+    rt_log("menu: font atlas at %.1f px, %d of %d system fonts, CJK preference %s", 26.0f * scale,
+           merged, kCjkCount, preferred >= 0 ? kCjk[preferred].lang : "none");
     g_font_scale = ok ? scale : 0;
+    g_font_cjk = preferred;
     return ok;
 }
 
@@ -621,9 +634,9 @@ static void row_hud_width(void) {
     opt_choice_list("TOTK_HUD_WIDTH", UI_MENU_HUD_WIDTH, vals, names, n, UI_MENU_HUD_WIDTH_DESC);
 }
 
-// The 3D scene upscaler (vk_dlaa.c): off, NVIDIA DLSS, AMD FSR 3.1 or AMD FSR 4. An engine that cannot run here is
-// left out of the steps, and the note under the value says why; a totk.ini that names it anyway shows it, with the
-// same note. FSR 4 is Windows only (AMD ships no Linux libraries): elsewhere it is left out without a note.
+// The 3D scene upscaler (vk_dlaa.c): off, NVIDIA DLSS, AMD FSR 3.1 or AMD FSR 4. Show a note for missing libraries
+// on a matching GPU, or if the currently selected engine cannot run. Keep an unavailable selection visible so it
+// can be changed, and leave unavailable alternatives out of the steps.
 // Returns the value the settings name ("off", "dlss", "fsr3", "fsr4"; without scene_upscaler, dlaa = 1 is "dlss").
 static const char *row_scene_upscaler(void) {
     enum { N = 4 };
@@ -638,7 +651,8 @@ static const char *row_scene_upscaler(void) {
     int n = 0, cur = -1;
     for (int i = 0; i < N; i++) {
         int why = vk_upscaler_missing(engines[i]);
-        if (why && (why != UPSCALER_MISSING_OS || !strcmp(now, all[i]))) {
+        bool selected = !strcmp(now, all[i]);
+        if (why == UPSCALER_MISSING_DLL || (why && selected)) {
             UiTextId t = engines[i] == UPSCALER_FSR4
                              ? (why == UPSCALER_MISSING_DLL  ? UI_MENU_SCENE_UPSCALER_NO_FSR4_DLL
                                 : why == UPSCALER_MISSING_OS ? UI_MENU_SCENE_UPSCALER_NO_FSR4_OS
@@ -648,8 +662,8 @@ static const char *row_scene_upscaler(void) {
             size_t k = strlen(note);
             snprintf(note + k, sizeof note - k, "%s%s", k ? "; " : "", menu_text(t));
         }
-        if (why && strcmp(now, all[i])) continue;
-        if (!strcmp(now, all[i])) cur = n;
+        if (why && !selected) continue;
+        if (selected) cur = n;
         vals[n] = all[i], names[n] = menu_text(ids[i]), n++;
     }
     opt_choice_list("TOTK_SCENE_UPSCALER", UI_MENU_SCENE_UPSCALER, vals, names, n, UI_MENU_SCENE_UPSCALER_DESC, cur,
@@ -1997,9 +2011,11 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     uint64_t t0 = plat_now_ns();
     if (!g_ctx_ok) make_context();
     float scale = menu_scale(t->height);
+    int preferred = preferred_cjk_font();
     // Check if amiibo page requested font rebuild (e.g., after refreshing directory with new files)
     bool amiibo_rebuild = amiibo_check_font_rebuild();
-    if (!vk_up(t) || (g_font_scale != scale && !fonts_up(scale)) || (amiibo_rebuild && !fonts_up(scale))) {
+    if (!vk_up(t) || ((g_font_scale != scale || g_font_cjk != preferred || amiibo_rebuild) &&
+                     !fonts_up(scale, preferred))) {
         rt_log("menu: Dear ImGui Vulkan back end set-up failed; the menu stays closed");
         g_failed.store(1);
         set_open(0);

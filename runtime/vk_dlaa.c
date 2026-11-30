@@ -387,24 +387,22 @@ int vk_upscaler_running(void) {
     return dl_active() && D.evals ? (D.fsr ? D.fsr : UPSCALER_DLSS) : UPSCALER_OFF;
 }
 
-// For the menu. DLSS: after a start with it picked, what NGX said; before, an NVIDIA GPU and the DLL (an NVIDIA GPU
-// without RTX shows only once NGX came up). FSR 4 likewise: Windows, AMD's two libraries, then after a start with it
-// picked what they offered for the device (vk_ffx_init), before one an AMD GPU (the libraries decide which Radeons get
-// FSR 4, so another Radeon shows only after that start). FSR 3.1 is built in.
+// For the menu: check the GPU vendor before looking for optional libraries. On a matching device, NGX and the FSR
+// SDK decide whether the specific GPU is supported once the selected engine starts. FSR 3.1 is built in.
 int vk_upscaler_missing(int engine) {
     if (engine == UPSCALER_FSR4) {
 #ifndef _WIN32
         return UPSCALER_MISSING_OS;
 #else
+        if (vk_ctx()->props.vendorID != 0x1002) return UPSCALER_MISSING_GPU;
         if (!res_ffx_dlls()) return UPSCALER_MISSING_DLL;
-        if (vk_ffx_tried()) return vk_ffx_available() ? 0 : UPSCALER_MISSING_GPU;
-        return vk_ctx()->props.vendorID == 0x1002 ? 0 : UPSCALER_MISSING_GPU;
+        return vk_ffx_tried() && !vk_ffx_available() ? UPSCALER_MISSING_GPU : 0;
 #endif
     }
     if (engine != UPSCALER_DLSS) return 0;
+    if (vk_ctx()->props.vendorID != 0x10de) return UPSCALER_MISSING_GPU;
     if (!res_dlss_dll()) return UPSCALER_MISSING_DLL;
-    if (N.tried) return N.available ? 0 : UPSCALER_MISSING_GPU;
-    return vk_ctx()->props.vendorID == 0x10de ? 0 : UPSCALER_MISSING_GPU;
+    return N.tried && !N.available ? UPSCALER_MISSING_GPU : 0;
 }
 
 // TOTK_FG_OBJECTS (default 1, read once): frame generation's motion image gets the per-object pass over the camera's,
