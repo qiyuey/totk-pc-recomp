@@ -17,13 +17,13 @@
 #include "cfg.h"
 #include "cheats.h"
 #include "fs.h"
+#include "input.h"
 #include "gfx.h"
 #include "loadwin.h"
 #include "mods.h"
 #include "nvn_api.h"
-#include "vk.h"
-#include "input.h"
 #include "platform/platform.h"
+#include "vk.h"
 #include "gameplay_tweaks.h"
 
 #define SYM_INIT_START "_ZN2nn4init5StartEmmPFvvES2_S2_"
@@ -331,6 +331,7 @@ void rt_frame_presented(const tex_t *t, uint64_t n) {
     fs_save_flush();
     vk_pipeline_save();   // no-op without the Vulkan back end
     playtime_save();
+    input_record_save();
     prof_write();
     fflush(stderr);
     input_vibration_shutdown();
